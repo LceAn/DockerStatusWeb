@@ -5,8 +5,10 @@
 # @Software : PyCharm
 
 
-from app.models import *
-from flask import render_template, request, jsonify
+import requests
+from flask import jsonify, render_template
+
+from app.models import get_container_info, get_localhost_info
 
 
 
@@ -24,5 +26,12 @@ def init_route(app):
 
     @app.route('/api/containers', methods=['GET'])
     def list_containers():
-        container_info = get_container_info()
-        return jsonify(container_info)
+        try:
+            container_info = get_container_info()
+            return jsonify(container_info)
+        except requests.RequestException as error:
+            app.logger.warning("Docker API unavailable: %s", error)
+            return jsonify({
+                "error": "docker_api_unavailable",
+                "message": "无法连接 Docker API，请检查地址和访问权限。",
+            }), 503

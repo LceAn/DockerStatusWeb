@@ -8,25 +8,32 @@ import psutil
 import requests
 
 
-from app.config import DOCKER_API_URL
+from app.config import DOCKER_API_TIMEOUT, DOCKER_API_URL
 
-def get_container_info():
-    response = requests.get(f'{DOCKER_API_URL}/containers/json?all=true')
-    containers = response.json()
+
+def _get_json(session, path):
+    response = session.get(
+        f"{DOCKER_API_URL}{path}", timeout=DOCKER_API_TIMEOUT
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def get_container_info(session=requests):
+    containers = _get_json(session, "/containers/json?all=true")
     container_info_list = []
     for container in containers:
         container_id = container['Id']
         container_name = container['Names'][0].lstrip('/')  # 去掉前面的斜杠
-        stats_response = requests.get(f'{DOCKER_API_URL}/containers/{container_id}/stats?stream=false')
-
-        stats = stats_response.json()
+        stats = _get_json(
+            session, f"/containers/{container_id}/stats?stream=false"
+        )
+        num_cpus = stats.get('cpu_stats', {}).get('online_cpus', 1)
         if 'cpu_stats' in stats and 'precpu_stats' in stats:
             cpu_usage = stats['cpu_stats']['cpu_usage'].get('total_usage', 0)
             precpu_usage = stats['precpu_stats']['cpu_usage'].get('total_usage', 0)
             system_cpu_usage = stats['cpu_stats'].get('system_cpu_usage', 0)
             presystem_cpu_usage = stats['precpu_stats'].get('system_cpu_usage', 0)
-            num_cpus = stats['cpu_stats'].get('online_cpus', 1)
-
             if system_cpu_usage > 0 and presystem_cpu_usage > 0:
                 cpu_delta = cpu_usage - precpu_usage
                 system_cpu_delta = system_cpu_usage - presystem_cpu_usage
@@ -41,8 +48,7 @@ def get_container_info():
         memory_usage_percent = (memory_usage / memory_limit) * 100.0 if memory_limit > 0 else 0.0
 
         # 获取卷使用情况
-        container_response = requests.get(f'{DOCKER_API_URL}/containers/{container_id}/json')
-        container_details = container_response.json()
+        container_details = _get_json(session, f"/containers/{container_id}/json")
         volumes = container_details.get('Mounts', [])
         volume_usage_percent = 0  # 假设卷使用百分比
         volume_usage = 0  # 假设卷使用量

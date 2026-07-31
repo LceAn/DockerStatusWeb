@@ -5,4 +5,8 @@
 # @Software : PyCharm
 
 
-DOCKER_API_URL = 'http://localhost:2375'
+import os
+
+
+DOCKER_API_URL = os.getenv("DOCKER_API_URL", "http://127.0.0.1:2375").rstrip("/")
+DOCKER_API_TIMEOUT = float(os.getenv("DOCKER_API_TIMEOUT", "5"))
