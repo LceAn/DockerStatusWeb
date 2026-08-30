@@ -70,3 +70,10 @@ python -m unittest discover -s tests -v
 - 相关仓库：`v0.0.1` 与 `v0.0.2` 是同一项目的版本目录，不是独立重复仓库
 - 许可：当前仓库没有根目录 `LICENSE`，再分发前需先确认许可边界
 - 维护边界：归档、删除、历史重写或强制推送需单独确认
+
+---
+
+## 文档
+
+- [CHANGELOG.md](CHANGELOG.md) — 更新日志
+- [ROADMAP.md](ROADMAP.md) — 未来更新计划
