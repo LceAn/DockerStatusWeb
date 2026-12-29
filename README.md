@@ -1,17 +1,27 @@
 # DockerStatusWeb
 
-一个基于 Flask 的轻量 Docker 状态面板，展示本机资源和 Docker 容器的 CPU、内存、网络及挂载信息。
+> A lightweight Flask dashboard for local host resources and Docker container usage.
 
-当前维护入口是 `v0.0.2/`；`v0.0.1/` 仅保留早期实现用于对照。
+[![CI](https://github.com/LceAn/DockerStatusWeb/actions/workflows/test.yml/badge.svg)](https://github.com/LceAn/DockerStatusWeb/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776ab.svg)
 
-## 环境要求
+English · [简体中文](README.zh-CN.md)
 
-- Python 3.8+
-- 可访问的 Docker Engine HTTP API
+A single-page Flask web app that shows what is happening on one machine: a summary card for the host (CPU, memory, disk, network, collected with psutil) and one card per Docker container (CPU, memory, network IO and traffic, read from the Docker Engine HTTP API). `v0.0.2/` is the maintained version; `v0.0.1/` is an early prototype kept for comparison.
 
-Docker 的 `2375` 明文 TCP 接口没有传输加密或身份验证，不应直接暴露到公网。优先在受控网络或经过认证的代理后使用。
+## Features
 
-## 快速开始
+- Host snapshot from psutil: CPU usage and logical CPU count, memory used / total in MB and percent, disk usage of `/` in GB and percent, network IO and cumulative traffic.
+- One card per Docker container, including stopped containers (`/containers/json?all=true`), with CPU usage, memory usage / limit and percent, network counters, traffic totals and the container's mounts.
+- All settings come from environment variables: Docker API URL, request timeout, Flask host, port and debug flag.
+- Each Docker API request has a timeout and validates its HTTP status; when the Docker API is unreachable, `/api/containers` returns HTTP 503 with a structured JSON error instead of an unhandled 500.
+- Clicking the host summary card toggles the container grid and reloads container stats on demand. There is no automatic refresh yet.
+- Unit tests mock the Docker API and use the Flask test client, so no Docker daemon is needed to run them.
+
+## Quick Start
+
+Requires Python 3.8+ and a reachable Docker Engine HTTP API (the default expects `http://127.0.0.1:2375`). Python dependencies are listed in `v0.0.2/requirements.txt`: `Flask>=3.0,<4`, `psutil>=5.9,<8`, `requests>=2.31,<3`.
 
 ```bash
 git clone https://github.com/LceAn/DockerStatusWeb.git
@@ -22,26 +32,77 @@ pip install -r requirements.txt
 DOCKER_API_URL=http://127.0.0.1:2375 python manager.py
 ```
 
-浏览器访问 `http://127.0.0.1:5000`。
+Open `http://127.0.0.1:5000` in a browser. Run `manager.py` from inside `v0.0.2/`, because it imports the local `app` package. Configuring the Docker daemon to expose its HTTP API is outside this repository; point `DOCKER_API_URL` at whichever endpoint you already run.
 
-## 配置
+## Usage
 
-| 环境变量 | 默认值 | 说明 |
+### Versions
+
+| Directory | Status | Notes |
 | --- | --- | --- |
-| `DOCKER_API_URL` | `http://127.0.0.1:2375` | Docker Engine API 地址 |
-| `DOCKER_API_TIMEOUT` | `5` | API 请求超时秒数 |
-| `FLASK_HOST` | `127.0.0.1` | Web 监听地址 |
-| `FLASK_PORT` | `5000` | Web 监听端口 |
-| `FLASK_DEBUG` | `false` | 是否启用 Flask 调试模式 |
+| `v0.0.2/` | current | Packaged Flask app, environment configuration, timeouts, structured 503, unit tests |
+| `v0.0.1/` | prototype | Single-file `main.py`, hardcoded `http://localhost:2375`, `debug=True`, no request timeouts or 503 handling, no own `requirements.txt` |
 
-## API
+Use `v0.0.2/`. The `v0.0.1/` directory is kept only as a reference to the first implementation.
 
-- `GET /api/localhost`：获取本机资源使用信息
-- `GET /api/containers`：获取全部容器状态
+### Configuration
 
-Docker API 不可用时，容器接口返回 HTTP `503` 和结构化错误，不会直接产生未处理的 500 响应。
+| Environment variable | Default | Description |
+| --- | --- | --- |
+| `DOCKER_API_URL` | `http://127.0.0.1:2375` | Base URL of the Docker Engine HTTP API; a trailing slash is stripped |
+| `DOCKER_API_TIMEOUT` | `5` | Timeout in seconds for each Docker API request |
+| `FLASK_HOST` | `127.0.0.1` | Web server listen address |
+| `FLASK_PORT` | `5000` | Web server listen port |
+| `FLASK_DEBUG` | `false` | Enable Flask debug mode; `1`, `true` or `yes` (case-insensitive) turn it on |
 
-## 开发验证
+The Docker settings are read from the environment when `app.config` is imported and the Flask settings when `manager.py` starts, so export them before launching.
+
+### Routes
+
+| Method | Path | Response |
+| --- | --- | --- |
+| `GET` | `/` | Dashboard page |
+| `GET` | `/api/localhost` | Host snapshot as a JSON object |
+| `GET` | `/api/containers` | JSON array with one entry per container; HTTP 503 with `{"error": "docker_api_unavailable", "message": ...}` when the Docker API cannot be reached |
+
+The dashboard and JSON API are read-only; no route starts, stops or removes containers. Page titles and labels are currently in Chinese, while JSON keys are in English.
+
+### Response fields
+
+Host and container objects share these keys: `id`, `name`, `cpu_usage` (percent), `cpu_limit`, `memory_usage` (MB), `memory_limit` (MB), `memory_usage_percent`, `volume_usage`, `volume_limit`, `volume_usage_percent`, `network_rx_rate`, `network_tx_rate`, `rx_bytes` and `tx_bytes` (GB). Container entries also include `volumes`, the `Mounts` array returned by `/containers/<id>/json`.
+
+Two details of `v0.0.2` to be aware of:
+
+- `volume_usage`, `volume_limit` and `volume_usage_percent` are placeholders (fixed at 0, 1 and 0); the actual mount list is passed through in `volumes`.
+- The network values are derived from the container's cumulative byte counters divided by 1024 (GB for totals), not from a time-window rate calculation.
+
+### Security
+
+- The Docker Engine API on TCP port 2375 is plaintext and has no authentication. Do not expose it to the public internet; keep it on loopback or a controlled network, or behind an authenticated proxy.
+- The dashboard itself has no authentication or access control. Keep `FLASK_HOST` on `127.0.0.1` (the default) or place it behind an authenticating reverse proxy.
+
+## Project Structure
+
+```
+DockerStatusWeb/
+├── v0.0.2/                        # current version
+│   ├── manager.py                 # entry point: app.run() with env config
+│   ├── requirements.txt
+│   ├── app/
+│   │   ├── __init__.py            # initapp(): create the Flask app and register routes
+│   │   ├── config.py              # DOCKER_API_URL, DOCKER_API_TIMEOUT
+│   │   ├── models/model.py        # get_localhost_info(), get_container_info()
+│   │   ├── views/main.py          # routes
+│   │   └── templates/index.html   # dashboard page
+│   └── tests/                     # unittest suite
+├── v0.0.1/                        # early prototype, reference only
+│   ├── main.py
+│   └── templates/index.html
+├── CHANGELOG.md
+└── ROADMAP.md
+```
+
+## Testing
 
 ```bash
 cd v0.0.2
@@ -49,31 +110,13 @@ python -m compileall -q app manager.py tests
 python -m unittest discover -s tests -v
 ```
 
-测试使用模拟响应，不要求本机启动 Docker。
+The tests cover container stats parsing with a mocked session (including timeout and status validation), the missing-CPU-stats fallback, and the structured 503 response from `/api/containers`. CI installs `v0.0.2/requirements.txt` and runs the same commands on Python 3.11.
 
-## 目录
+## Documentation
 
-- `v0.0.2/manager.py`：当前启动入口
-- `v0.0.2/app/models/`：Docker 和本机状态采集
-- `v0.0.2/app/views/`：页面与 API 路由
-- `v0.0.2/app/templates/`：页面模板
-- `v0.0.2/app/src/`：前端资源
-- `v0.0.1/`：历史版本
+- [CHANGELOG.md](CHANGELOG.md) — release history
+- [ROADMAP.md](ROADMAP.md) — planned changes
 
-<!-- repo-readme-standard:v1 -->
-## 仓库维护信息
+## License
 
-- 项目类型：产品/工具
-- 当前状态：维护中
-- 可见性：public
-- 维护节奏：按月检查 Docker API 兼容性和依赖
-- 相关仓库：`v0.0.1` 与 `v0.0.2` 是同一项目的版本目录，不是独立重复仓库
-- 许可：当前仓库没有根目录 `LICENSE`，再分发前需先确认许可边界
-- 维护边界：归档、删除、历史重写或强制推送需单独确认
-
----
-
-## 文档
-
-- [CHANGELOG.md](CHANGELOG.md) — 更新日志
-- [ROADMAP.md](ROADMAP.md) — 未来更新计划
+MIT — see [LICENSE](LICENSE).
