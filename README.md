@@ -10,6 +10,8 @@ English · [简体中文](README.zh-CN.md)
 
 A single-page Flask web app that shows what is happening on one machine: a summary card for the host (CPU, memory, disk, network, collected with psutil) and one card per Docker container (CPU, memory, network IO and traffic, read from the Docker Engine HTTP API). `v0.0.2/` is the maintained version; `v0.0.1/` is an early prototype kept for comparison.
 
+Each container now includes `state`. Inactive containers keep their mounts and show zero for unavailable metrics. An unnamed container uses its short ID. The legacy `network_*_rate` fields report cumulative KiB, as labeled on the dashboard. Cards display the mount destinations. If Docker is unavailable, collapse and reopen the list to retry.
+
 ## Features
 
 - Host snapshot from psutil: CPU usage and logical CPU count, memory used / total in MB and percent, disk usage of `/` in GB and percent, network IO and cumulative traffic.

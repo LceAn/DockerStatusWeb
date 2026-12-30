@@ -24,46 +24,50 @@ def get_container_info(session=requests):
     container_info_list = []
     for container in containers:
         container_id = container['Id']
-        container_name = container['Names'][0].lstrip('/')  # 去掉前面的斜杠
-        stats = _get_json(
-            session, f"/containers/{container_id}/stats?stream=false"
-        )
-        num_cpus = stats.get('cpu_stats', {}).get('online_cpus', 1)
-        if 'cpu_stats' in stats and 'precpu_stats' in stats:
-            cpu_usage = stats['cpu_stats']['cpu_usage'].get('total_usage', 0)
-            precpu_usage = stats['precpu_stats']['cpu_usage'].get('total_usage', 0)
-            system_cpu_usage = stats['cpu_stats'].get('system_cpu_usage', 0)
-            presystem_cpu_usage = stats['precpu_stats'].get('system_cpu_usage', 0)
-            if system_cpu_usage > 0 and presystem_cpu_usage > 0:
-                cpu_delta = cpu_usage - precpu_usage
-                system_cpu_delta = system_cpu_usage - presystem_cpu_usage
-                cpu_usage_percent = (cpu_delta / system_cpu_delta) * num_cpus * 100.0 if system_cpu_delta > 0 else 0.0
-            else:
-                cpu_usage_percent = 0.0
-        else:
-            cpu_usage_percent = 0.0
+        names = container.get("Names") or []
+        container_name = names[0].lstrip("/") if names else container_id[:12]
+        state = container.get("State") or "unknown"
+        stats = {}
+        if state not in {"exited", "dead", "created", "removing"}:
+            stats = _get_json(
+                session, f"/containers/{container_id}/stats?stream=false"
+            ) or {}
 
-        memory_usage = stats['memory_stats'].get('usage', 0) / (1024 ** 2)  # 转换为MB
-        memory_limit = stats['memory_stats'].get('limit', 1) / (1024 ** 2)  # 转换为MB
+        current = stats.get("cpu_stats") or {}
+        previous = stats.get("precpu_stats") or {}
+        num_cpus = current.get("online_cpus") or 1
+        cpu_usage_percent = 0.0
+        current_total = (current.get("cpu_usage") or {}).get("total_usage")
+        previous_total = (previous.get("cpu_usage") or {}).get("total_usage")
+        previous_system = previous.get("system_cpu_usage") or 0
+        delta = (current.get("system_cpu_usage") or 0) - previous_system
+        if (current_total is not None and previous_total is not None
+                and previous_system > 0 and delta > 0):
+            cpu_usage_percent = max(0, current_total - previous_total) / delta * num_cpus * 100
+
+        memory = stats.get("memory_stats") or {}
+        memory_usage = (memory.get("usage") or 0) / (1024 ** 2)
+        memory_limit = (memory.get("limit") or 0) / (1024 ** 2)
         memory_usage_percent = (memory_usage / memory_limit) * 100.0 if memory_limit > 0 else 0.0
 
         # 获取卷使用情况
         container_details = _get_json(session, f"/containers/{container_id}/json")
-        volumes = container_details.get('Mounts', [])
+        volumes = container_details.get('Mounts') or []
         volume_usage_percent = 0  # 假设卷使用百分比
         volume_usage = 0  # 假设卷使用量
         volume_limit = 1  # 假设卷最大值
 
         # 获取网络信息
-        network_io = stats.get('networks', {})
-        rx_bytes = sum(interface['rx_bytes'] for interface in network_io.values())
-        tx_bytes = sum(interface['tx_bytes'] for interface in network_io.values())
-        rx_rate = rx_bytes / 1024  # 转换为KB/s
-        tx_rate = tx_bytes / 1024  # 转换为KB/s
+        network_io = stats.get('networks') or {}
+        rx_bytes = sum((interface.get('rx_bytes') or 0) for interface in network_io.values())
+        tx_bytes = sum((interface.get('tx_bytes') or 0) for interface in network_io.values())
+        rx_rate = rx_bytes / 1024  # 累计 KiB，保留原 API 字段名
+        tx_rate = tx_bytes / 1024  # 累计 KiB，保留原 API 字段名
 
         container_info = {
             'id': container_id,
             'name': container_name,
+            'state': state,
             'cpu_usage': round(cpu_usage_percent, 2),
             'cpu_limit': num_cpus * 100,  # 假设每个CPU的最大值为100%
             'memory_usage': round(memory_usage, 2),
@@ -102,8 +106,8 @@ def get_localhost_info():
     net_io = psutil.net_io_counters()
     rx_bytes = net_io.bytes_recv
     tx_bytes = net_io.bytes_sent
-    rx_rate = rx_bytes / 1024  # 转换为KB/s
-    tx_rate = tx_bytes / 1024  # 转换为KB/s
+    rx_rate = rx_bytes / 1024  # 累计 KiB，保留原 API 字段名
+    tx_rate = tx_bytes / 1024  # 累计 KiB，保留原 API 字段名
 
     localhost_info = {
         'id': 'localhost',

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Docker 容器统计信息</title>
     <style>
+        * { box-sizing: border-box; }
         body {
             font-family: Arial, sans-serif;
             display: flex;
@@ -15,7 +16,7 @@
             background-color: #f5f5f5;
         }
         .container {
-            width: 60%;
+            max-width: 1120px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -41,7 +42,6 @@
             width: 100%;
             border: none;
             text-align: left;
-            outline: none;
             font-size: 15px;
             display: flex;
             flex-direction: column;
@@ -59,12 +59,9 @@
             overflow: hidden;
             background-color: #f9f9f9;
             width: 100%;
-        }
-        .grid-container {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-            width: 100%;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+            gap: 16px;
+            overflow-wrap: anywhere;
         }
         .grid-item {
             background-color: #fff;
@@ -86,8 +83,8 @@
         <div class="card" id="localhost-card">
             <!-- 本机资源信息将放在这里 -->
         </div>
-        <div id="loading">正在加载Docker容器数据...</div>
-        <div class="content" id="grid-container">
+        <div id="loading" role="status">正在加载Docker容器数据...</div>
+        <div class="content" id="grid-container" aria-live="polite">
             <!-- Docker 容器信息将放在这里 -->
         </div>
     </div>
@@ -103,23 +100,24 @@
 
         async function fetchLocalhostStats() {
             const response = await fetch('/api/localhost');
+            if (!response.ok) throw new Error("Host metrics unavailable");
             const localhost = await response.json();
 
             const localhostCard = document.getElementById('localhost-card');
             localhostCard.innerHTML = `
-                <button type="button" class="collapsible">
+                <button type="button" class="collapsible" aria-controls="grid-container" aria-expanded="false">
                     <h2>${localhost.name}</h2>
                     <p>CPU 使用率: ${localhost.cpu_usage}% / ${localhost.cpu_limit}%
                     内存使用量: ${localhost.memory_usage}MB / ${localhost.memory_limit}MB (${localhost.memory_usage_percent}%)
                     硬盘使用量: ${localhost.volume_usage}GB / ${localhost.volume_limit}GB (${localhost.volume_usage_percent}%)
-                    网络IO: ${localhost.network_rx_rate}K/s / ${localhost.network_tx_rate}K/s
+                    累计收发: ${localhost.network_rx_rate} KiB / ${localhost.network_tx_rate} KiB
                     流量: ${localhost.rx_bytes}GB / ${localhost.tx_bytes}GB</p>
                 </button>
             `;
 
             const coll = localhostCard.querySelector(".collapsible");
             coll.addEventListener("click", function() {
-                this.classList.toggle("active");
+                this.setAttribute("aria-expanded", String(this.classList.toggle("active")));
                 const content = document.getElementById('grid-container');
                 if (content.style.display === "grid") {
                     content.style.display = "none";
@@ -131,20 +129,33 @@
         }
 
         async function fetchContainerStats() {
-            showLoading();
-            const response = await fetch('/api/containers');
-            const containers = await response.json();
-            hideLoading();
-
             const gridContainerDiv = document.getElementById('grid-container');
-            gridContainerDiv.innerHTML = '';
+            gridContainerDiv.replaceChildren();
+            showLoading();
+            let containers;
+            try {
+                const response = await fetch('/api/containers');
+                if (!response.ok) throw new Error("Docker API unavailable");
+                containers = await response.json();
+                if (!Array.isArray(containers)) throw new Error("Invalid container list");
+            } catch {
+                gridContainerDiv.textContent = "无法读取 Docker 容器，请检查连接后收起并重新展开以重试。";
+                return;
+            } finally {
+                hideLoading();
+            }
+
+            if (!containers.length) {
+                gridContainerDiv.textContent = "暂无容器";
+                return;
+            }
 
             containers.forEach(container => {
                 const card = document.createElement('div');
                 card.className = 'grid-item';
 
                 const title = document.createElement('h2');
-                title.textContent = container.name;
+                title.textContent = container.name + " · " + container.state;
                 card.appendChild(title);
 
                 const cpuUsage = document.createElement('p');
@@ -155,12 +166,13 @@
                 memoryUsage.textContent = `内存使用量: ${container.memory_usage}MB / ${container.memory_limit}MB (${container.memory_usage_percent}%)`;
                 card.appendChild(memoryUsage);
 
-                const volumeUsage = document.createElement('p');
-                volumeUsage.textContent = `硬盘使用量: ${container.volume_usage}GB / ${container.volume_limit}GB (${container.volume_usage_percent}%)`;
-                card.appendChild(volumeUsage);
+                const mounts = document.createElement('p');
+                const paths = (container.volumes || []).map(m => m.Destination).filter(Boolean);
+                mounts.textContent = "挂载点: " + (paths.join("、") || "无");
+                card.appendChild(mounts);
 
                 const networkIO = document.createElement('p');
-                networkIO.textContent = `网络IO: ${container.network_rx_rate}K/s / ${container.network_tx_rate}K/s`;
+                networkIO.textContent = `累计收发: ${container.network_rx_rate} KiB / ${container.network_tx_rate} KiB`;
                 card.appendChild(networkIO);
 
                 const traffic = document.createElement('p');
@@ -172,7 +184,9 @@
         }
 
         document.addEventListener('DOMContentLoaded', () => {
-            fetchLocalhostStats();
+            fetchLocalhostStats().catch(() => {
+                document.getElementById('localhost-card').textContent = "本机数据加载失败，请刷新页面重试。";
+            });
         });
     </script>
 </body>
