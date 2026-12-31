@@ -8,17 +8,25 @@
 
 [English](README.md) · 简体中文
 
-一个单页 Flask 应用，用来查看单台机器上的运行状况：一张本机资源卡片（CPU、内存、磁盘、网络，由 psutil 采集），以及每个 Docker 容器一张卡片（CPU、内存、网络 IO 与流量，通过 Docker Engine HTTP API 读取）。`v0.0.2/` 是当前维护版本，`v0.0.1/` 是保留作对照的早期原型。
+一个单页 Flask 应用，用来查看单台机器上的运行状况：本机资源概览（CPU、内存、磁盘、网络，由 psutil 采集），以及每个 Docker 容器一条可展开的记录（CPU、内存、网络 IO 与流量，通过 Docker Engine HTTP API 读取）。`v0.0.2/` 是当前维护版本，`v0.0.1/` 是保留作对照的早期原型。
 
-每个容器都返回 `state`。未运行的容器保留挂载信息，缺失的指标显示为零。没有名称时显示短 ID。面板将兼容字段 `network_*_rate` 标为累计收发量，单位为 KiB。卡片展示实际挂载点。Docker 接口不可用时，收起并重新展开即可重试。
+每个容器都返回 `state`。未运行的容器保留挂载信息，未采集的指标在界面显示为短横线。没有名称时显示短 ID。面板将兼容字段 `network_*_rate` 标为累计收发量，单位为 KiB。展开记录可查看挂载点。接口不可用时点击刷新重试。
+
+![使用模拟数据的面板](docs/dashboard.png)
+
+## 刷新与异常处理
+
+可选择手动刷新（默认）或每 5、15、30、60 秒刷新一次。等本轮两个请求都结束后再计时，页面转入后台时暂停自动刷新。本机和容器分开加载，刷新失败时仍展示上次的结果并提示数据状态。
+
+同一进程内的访问者可共享两秒内的成功快照。`stats_status` 分为正常 `ok`、未运行 `inactive` 和采样失败 `unavailable`。`mounts_available` 可以区分无挂载和挂载信息读取失败。并发采集后接口仍按 Docker 原列表顺序返回。
 
 ## 功能特性
 
 - 通过 psutil 获取本机快照：CPU 使用率与逻辑核心数、内存用量 / 总量（MB 及百分比）、`/` 磁盘用量（GB 及百分比）、网络 IO 与累计流量。
-- 为所有容器（包括已停止的容器，`/containers/json?all=true`）各显示一张卡片，包含 CPU 使用率、内存用量 / 上限及百分比、网络计数、累计流量和容器挂载信息。
+- 为所有容器（包括已停止的容器，`/containers/json?all=true`）各显示一条记录，包含 CPU 使用率、内存用量 / 上限及百分比、网络计数、累计流量和容器挂载信息。
 - 所有设置均来自环境变量：Docker API 地址、请求超时、Flask 监听地址、端口与调试开关。
 - 每个 Docker API 请求都带超时并校验 HTTP 状态；Docker API 不可用时，`/api/containers` 返回带结构化 JSON 错误的 HTTP 503，而不是未处理的 500。
-- 点击本机资源卡片可展开或收起容器网格，并在展开时重新拉取容器数据；目前没有自动刷新。
+- 按名称或 ID 搜索，按状态或采集异常筛选，按名称、CPU、内存或接收量排序。
 - 单元测试使用模拟的 Docker 响应和 Flask 测试客户端，无需启动 Docker 守护进程。
 
 ## 快速开始
@@ -52,6 +60,7 @@ DOCKER_API_URL=http://127.0.0.1:2375 python manager.py
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `DOCKER_API_URL` | `http://127.0.0.1:2375` | Docker Engine HTTP API 的基础地址，末尾的 `/` 会被去掉 |
+| `DOCKER_STATS_WORKERS` | `4` | 单进程采样并发数，可选 1 到 12，设为 1 时串行采集。 |
 | `DOCKER_API_TIMEOUT` | `5` | 每次 Docker API 请求的超时时间（秒） |
 | `FLASK_HOST` | `127.0.0.1` | Web 服务监听地址 |
 | `FLASK_PORT` | `5000` | Web 服务监听端口 |
@@ -71,7 +80,7 @@ Docker 相关设置在导入 `app.config` 时读取，Flask 相关设置在 `man
 
 ### 返回字段
 
-本机对象与容器对象共用这些字段：`id`、`name`、`cpu_usage`（百分比）、`cpu_limit`、`memory_usage`（MB）、`memory_limit`（MB）、`memory_usage_percent`、`volume_usage`、`volume_limit`、`volume_usage_percent`、`network_rx_rate`、`network_tx_rate`、`rx_bytes` 与 `tx_bytes`（GB）。容器条目额外包含 `volumes`，即 `/containers/<id>/json` 返回的 `Mounts` 数组。
+本机对象与容器对象共用这些字段：`id`、`name`、`cpu_usage`（百分比）、`cpu_limit`、`memory_usage`（MB）、`memory_limit`（MB）、`memory_usage_percent`、`volume_usage`、`volume_limit`、`volume_usage_percent`、`network_rx_rate`、`network_tx_rate`、`rx_bytes` 与 `tx_bytes`（GB）。容器条目额外包含 `volumes`，优先使用容器列表的 `Mounts`，缺失时再请求 `/containers/<id>/json`。
 
 `v0.0.2` 中有两点需要注意：
 

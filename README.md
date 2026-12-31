@@ -8,17 +8,25 @@
 
 English · [简体中文](README.zh-CN.md)
 
-A single-page Flask web app that shows what is happening on one machine: a summary card for the host (CPU, memory, disk, network, collected with psutil) and one card per Docker container (CPU, memory, network IO and traffic, read from the Docker Engine HTTP API). `v0.0.2/` is the maintained version; `v0.0.1/` is an early prototype kept for comparison.
+A single-page Flask web app that shows what is happening on one machine: summary metrics for the host (CPU, memory, disk, network, collected with psutil) and one expandable row per Docker container (CPU, memory, network IO and traffic, read from the Docker Engine HTTP API). `v0.0.2/` is the maintained version; `v0.0.1/` is an early prototype kept for comparison.
 
-Each container now includes `state`. Inactive containers keep their mounts and show zero for unavailable metrics. An unnamed container uses its short ID. The legacy `network_*_rate` fields report cumulative KiB, as labeled on the dashboard. Cards display the mount destinations. If Docker is unavailable, collapse and reopen the list to retry.
+Each container includes `state`. Inactive containers keep their mounts and display a dash for unavailable metrics. An unnamed container uses its short ID. The legacy `network_*_rate` fields report cumulative KiB, as labeled on the dashboard. Expand a row to inspect mount destinations. Use Refresh to retry a failed request.
+
+![Dashboard with example data](docs/dashboard.png)
+
+## Refresh and failure handling
+
+Choose manual refresh (default) or 5, 15, 30 or 60 seconds. The next interval starts after both requests settle. Automatic refresh pauses in hidden tabs. Host and container data are independent. A failed refresh leaves the prior sample visible with a warning.
+
+Each process shares successful snapshots for two seconds. `stats_status` reports `ok`, `inactive` or `unavailable`. `mounts_available` distinguishes no mounts from missing data. The listing keeps Docker’s order even when samples finish out of order.
 
 ## Features
 
 - Host snapshot from psutil: CPU usage and logical CPU count, memory used / total in MB and percent, disk usage of `/` in GB and percent, network IO and cumulative traffic.
-- One card per Docker container, including stopped containers (`/containers/json?all=true`), with CPU usage, memory usage / limit and percent, network counters, traffic totals and the container's mounts.
+- One row per Docker container, including stopped containers (`/containers/json?all=true`), with CPU usage, memory usage / limit and percent, network counters, traffic totals and the container's mounts.
 - All settings come from environment variables: Docker API URL, request timeout, Flask host, port and debug flag.
 - Each Docker API request has a timeout and validates its HTTP status; when the Docker API is unreachable, `/api/containers` returns HTTP 503 with a structured JSON error instead of an unhandled 500.
-- Clicking the host summary card toggles the container grid and reloads container stats on demand. There is no automatic refresh yet.
+- Search names and IDs, filter by state or collection errors, and sort by name, CPU, memory or received traffic.
 - Unit tests mock the Docker API and use the Flask test client, so no Docker daemon is needed to run them.
 
 ## Quick Start
@@ -52,6 +60,7 @@ Use `v0.0.2/`. The `v0.0.1/` directory is kept only as a reference to the first 
 | Environment variable | Default | Description |
 | --- | --- | --- |
 | `DOCKER_API_URL` | `http://127.0.0.1:2375` | Base URL of the Docker Engine HTTP API; a trailing slash is stripped |
+| `DOCKER_STATS_WORKERS` | `4` | Concurrent samples per process, 1–12. Set to 1 for serial sampling. |
 | `DOCKER_API_TIMEOUT` | `5` | Timeout in seconds for each Docker API request |
 | `FLASK_HOST` | `127.0.0.1` | Web server listen address |
 | `FLASK_PORT` | `5000` | Web server listen port |
@@ -71,7 +80,7 @@ The dashboard and JSON API are read-only; no route starts, stops or removes cont
 
 ### Response fields
 
-Host and container objects share these keys: `id`, `name`, `cpu_usage` (percent), `cpu_limit`, `memory_usage` (MB), `memory_limit` (MB), `memory_usage_percent`, `volume_usage`, `volume_limit`, `volume_usage_percent`, `network_rx_rate`, `network_tx_rate`, `rx_bytes` and `tx_bytes` (GB). Container entries also include `volumes`, the `Mounts` array returned by `/containers/<id>/json`.
+Host and container objects share these keys: `id`, `name`, `cpu_usage` (percent), `cpu_limit`, `memory_usage` (MB), `memory_limit` (MB), `memory_usage_percent`, `volume_usage`, `volume_limit`, `volume_usage_percent`, `network_rx_rate`, `network_tx_rate`, `rx_bytes` and `tx_bytes` (GB). Container entries also include `volumes`, the `Mounts` array from the list or, for older engines, `/containers/<id>/json`.
 
 Two details of `v0.0.2` to be aware of:
 

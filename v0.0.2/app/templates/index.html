@@ -1,193 +1,76 @@
-<!DOCTYPE html>
-<html lang="zh">
+<!doctype html>
+<html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docker 容器统计信息</title>
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            font-family: Arial, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-            background-color: #f5f5f5;
-        }
-        .container {
-            max-width: 1120px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 20px;
-            padding: 20px;
-            background-color: #fff;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            border-radius: 10px;
-        }
-        .card {
-            background-color: #fff;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            padding: 20px;
-            border-radius: 10px;
-            width: 100%;
-            text-align: left;
-        }
-        .collapsible {
-            background-color: #007bff;
-            color: white;
-            cursor: pointer;
-            padding: 10px;
-            width: 100%;
-            border: none;
-            text-align: left;
-            font-size: 15px;
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-        }
-        .collapsible h2, .collapsible p {
-            margin: 0;
-        }
-        .active, .collapsible:hover {
-            background-color: #0056b3;
-        }
-        .content {
-            padding: 0 18px;
-            display: none;
-            overflow: hidden;
-            background-color: #f9f9f9;
-            width: 100%;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-            gap: 16px;
-            overflow-wrap: anywhere;
-        }
-        .grid-item {
-            background-color: #fff;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            padding: 20px;
-            border-radius: 10px;
-            text-align: left;
-        }
-        #loading {
-            display: none;
-            color: #007bff;
-            font-size: 1.2em;
-            margin-top: 20px;
-        }
-    </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DockerStatusWeb · 本机概览</title>
+    <link rel="stylesheet" href="/static/dashboard.css">
+    <script src="/static/dashboard.js" defer></script>
 </head>
 <body>
-    <div class="container card">
-        <div class="card" id="localhost-card">
-            <!-- 本机资源信息将放在这里 -->
+    <header>
+        <div class="bar">
+            <div class="brand">
+                <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+                    <path fill="#74e4bf" d="m16 1 14 8-14 8L2 9Z"/>
+                    <path fill="#22b794" d="M2 12l13 7.5V31L2 23.5Z"/>
+                    <path fill="#4acbad" d="M30 12v11.5L17 31V19.5Z"/>
+                </svg>
+                DockerStatusWeb
+            </div>
+            <a href="https://github.com/LceAn/DockerStatusWeb" rel="noreferrer">项目文档 ↗</a>
         </div>
-        <div id="loading" role="status">正在加载Docker容器数据...</div>
-        <div class="content" id="grid-container" aria-live="polite">
-            <!-- Docker 容器信息将放在这里 -->
-        </div>
-    </div>
-
-    <script>
-        function showLoading() {
-            document.getElementById('loading').style.display = 'block';
-        }
-
-        function hideLoading() {
-            document.getElementById('loading').style.display = 'none';
-        }
-
-        async function fetchLocalhostStats() {
-            const response = await fetch('/api/localhost');
-            if (!response.ok) throw new Error("Host metrics unavailable");
-            const localhost = await response.json();
-
-            const localhostCard = document.getElementById('localhost-card');
-            localhostCard.innerHTML = `
-                <button type="button" class="collapsible" aria-controls="grid-container" aria-expanded="false">
-                    <h2>${localhost.name}</h2>
-                    <p>CPU 使用率: ${localhost.cpu_usage}% / ${localhost.cpu_limit}%
-                    内存使用量: ${localhost.memory_usage}MB / ${localhost.memory_limit}MB (${localhost.memory_usage_percent}%)
-                    硬盘使用量: ${localhost.volume_usage}GB / ${localhost.volume_limit}GB (${localhost.volume_usage_percent}%)
-                    累计收发: ${localhost.network_rx_rate} KiB / ${localhost.network_tx_rate} KiB
-                    流量: ${localhost.rx_bytes}GB / ${localhost.tx_bytes}GB</p>
-                </button>
-            `;
-
-            const coll = localhostCard.querySelector(".collapsible");
-            coll.addEventListener("click", function() {
-                this.setAttribute("aria-expanded", String(this.classList.toggle("active")));
-                const content = document.getElementById('grid-container');
-                if (content.style.display === "grid") {
-                    content.style.display = "none";
-                } else {
-                    content.style.display = "grid";
-                    fetchContainerStats();
-                }
-            });
-        }
-
-        async function fetchContainerStats() {
-            const gridContainerDiv = document.getElementById('grid-container');
-            gridContainerDiv.replaceChildren();
-            showLoading();
-            let containers;
-            try {
-                const response = await fetch('/api/containers');
-                if (!response.ok) throw new Error("Docker API unavailable");
-                containers = await response.json();
-                if (!Array.isArray(containers)) throw new Error("Invalid container list");
-            } catch {
-                gridContainerDiv.textContent = "无法读取 Docker 容器，请检查连接后收起并重新展开以重试。";
-                return;
-            } finally {
-                hideLoading();
-            }
-
-            if (!containers.length) {
-                gridContainerDiv.textContent = "暂无容器";
-                return;
-            }
-
-            containers.forEach(container => {
-                const card = document.createElement('div');
-                card.className = 'grid-item';
-
-                const title = document.createElement('h2');
-                title.textContent = container.name + " · " + container.state;
-                card.appendChild(title);
-
-                const cpuUsage = document.createElement('p');
-                cpuUsage.textContent = `CPU 使用率: ${container.cpu_usage}% / ${container.cpu_limit}%`;
-                card.appendChild(cpuUsage);
-
-                const memoryUsage = document.createElement('p');
-                memoryUsage.textContent = `内存使用量: ${container.memory_usage}MB / ${container.memory_limit}MB (${container.memory_usage_percent}%)`;
-                card.appendChild(memoryUsage);
-
-                const mounts = document.createElement('p');
-                const paths = (container.volumes || []).map(m => m.Destination).filter(Boolean);
-                mounts.textContent = "挂载点: " + (paths.join("、") || "无");
-                card.appendChild(mounts);
-
-                const networkIO = document.createElement('p');
-                networkIO.textContent = `累计收发: ${container.network_rx_rate} KiB / ${container.network_tx_rate} KiB`;
-                card.appendChild(networkIO);
-
-                const traffic = document.createElement('p');
-                traffic.textContent = `流量: ${container.rx_bytes}GB / ${container.tx_bytes}GB`;
-                card.appendChild(traffic);
-
-                gridContainerDiv.appendChild(card);
-            });
-        }
-
-        document.addEventListener('DOMContentLoaded', () => {
-            fetchLocalhostStats().catch(() => {
-                document.getElementById('localhost-card').textContent = "本机数据加载失败，请刷新页面重试。";
-            });
-        });
-    </script>
+    </header>
+    <main>
+        <section aria-labelledby="host-title">
+            <div class="bar">
+                <h1 id="host-title">本机概览</h1>
+                <div class="controls">
+                    <label>自动刷新
+                        <select id="interval">
+                            <option value="0">关闭</option>
+                            <option value="5">5 秒</option>
+                            <option value="15">15 秒</option>
+                            <option value="30">30 秒</option>
+                            <option value="60">60 秒</option>
+                        </select>
+                    </label>
+                    <button id="refresh" type="button">刷新数据</button>
+                </div>
+            </div>
+            <div id="host-notice" class="notice" role="status"></div>
+            <div id="localhost-card" class="metrics"></div>
+        </section>
+        <section aria-labelledby="containers-title">
+            <div class="bar">
+                <h2 id="containers-title">容器 <span id="total"></span></h2>
+                <span id="updated" role="status">正在连接 Docker…</span>
+            </div>
+            <div class="panel">
+                <div class="filters">
+                    <input id="query" type="search" placeholder="搜索名称或容器 ID" aria-label="搜索名称或容器 ID">
+                    <select id="state" aria-label="筛选状态">
+                        <option value="all">全部状态</option>
+                        <option value="running">运行中</option>
+                        <option value="inactive">非运行中</option>
+                        <option value="partial">采集异常</option>
+                    </select>
+                    <select id="sort" aria-label="排序">
+                        <option value="name">名称 A–Z</option>
+                        <option value="cpu">CPU 从高到低</option>
+                        <option value="memory">内存从高到低</option>
+                        <option value="rx">接收量从高到低</option>
+                    </select>
+                </div>
+                <div id="container-notice" class="notice" role="status"></div>
+                <div class="columns heading" aria-hidden="true">
+                    <span>名称 / 容器 ID</span><span>运行状态</span><span>CPU</span>
+                    <span>内存占用</span><span>累计接收 / 发送</span><span></span>
+                </div>
+                <div id="grid-container" aria-label="容器列表"></div>
+            </div>
+            <p class="hint">展开容器查看挂载点和采集详情。流量为累计值，CPU 可跨多个核心。</p>
+        </section>
+    </main>
 </body>
 </html>
